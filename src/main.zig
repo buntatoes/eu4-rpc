@@ -33,6 +33,10 @@ const posix = if (builtin.os.tag != .windows) struct {
         l_len: i64,
         l_pid: i32,
     };
+    const SIGINT: c_int = 2;
+    const SIGTERM: c_int = 15;
+    const SigHandler = *const fn (c_int) callconv(.c) void;
+    extern "c" fn signal(sig: c_int, handler: SigHandler) usize;
     extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
     extern "c" fn usleep(usec: u32) c_int;
     extern "c" fn open(pathname: [*:0]const u8, flags: c_int, ...) c_int;
@@ -50,11 +54,22 @@ const posix = if (builtin.os.tag != .windows) struct {
     extern "c" fn fclose(stream: *FILE) c_int;
 } else struct {};
 
+var g_stop = std.atomic.Value(bool).init(false);
+
+fn handleStopSignal(_: c_int) callconv(.c) void {
+    g_stop.store(true, .release);
+}
+
 fn sleepMs(ms: u32) void {
     if (builtin.os.tag == .windows) {
         win.Sleep(ms);
     } else {
-        _ = posix.usleep(ms * 1000);
+        var remaining: u32 = ms;
+        while (remaining > 0 and !g_stop.load(.acquire)) {
+            const step: u32 = @min(remaining, 100);
+            _ = posix.usleep(step * 1000);
+            remaining -= step;
+        }
     }
 }
 
@@ -125,7 +140,7 @@ fn copyFileLinux(src_z: [*:0]const u8, dst_z: [*:0]const u8) bool {
 
 fn installLinux() void {
     if (builtin.os.tag == .windows) {
-        _ = printf("On Windows, run EU4-RPC-Setup-v0.1.1-win64.exe to install.\n");
+        _ = printf("On Windows, run EU4-RPC-Setup-v0.1.2-win64.exe to install.\n");
         return;
     }
 
@@ -314,9 +329,14 @@ pub fn main(init: std.process.Init) !void {
         eu4.eu4_files.launchEu4ViaSteam();
     }
 
+    if (builtin.os.tag != .windows) {
+        _ = posix.signal(posix.SIGINT, handleStopSignal);
+        _ = posix.signal(posix.SIGTERM, handleStopSignal);
+    }
+
     var state = eu4.game_state.GameState{};
     var user_dir_buf: [512]u8 = undefined;
-    const user_dir = eu4.eu4_files.findEu4UserDataDir(&user_dir_buf);
+    var user_dir = eu4.eu4_files.findEu4UserDataDir(&user_dir_buf);
 
     var ver_buf: [64]u8 = undefined;
     if (user_dir) |ud| {
@@ -337,13 +357,23 @@ pub fn main(init: std.process.Init) !void {
     var last_state_buf: [256]u8 = undefined;
     var last_state_len: usize = 0;
 
-    while (true) {
+    while (!g_stop.load(.acquire)) {
         const running = eu4.process.eu4Running();
         if (running) {
             if (!game_was_running) {
                 game_was_running = true;
                 if (state.phase == .not_running) {
                     state.phase = .loading;
+                }
+                user_dir = eu4.eu4_files.findEu4UserDataDir(&user_dir_buf);
+                if (user_dir) |ud| {
+                    if (eu4.eu4_files.readEu4GameVersion(ud, &ver_buf)) |v| {
+                        state.setVersion(v);
+                    }
+                }
+            } else if (state.version_len == 0) {
+                if (user_dir == null) {
+                    user_dir = eu4.eu4_files.findEu4UserDataDir(&user_dir_buf);
                 }
                 if (user_dir) |ud| {
                     if (eu4.eu4_files.readEu4GameVersion(ud, &ver_buf)) |v| {
@@ -394,5 +424,9 @@ pub fn main(init: std.process.Init) !void {
         }
 
         sleepMs(1500);
+    }
+
+    if (discord.connected) {
+        discord.clearActivity();
     }
 }

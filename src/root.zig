@@ -7,7 +7,7 @@ pub const process = @import("process.zig");
 pub const discord_ipc = @import("discord_ipc.zig");
 pub const eu4_files = @import("eu4_files.zig");
 
-pub const VERSION = "0.1.1";
+pub const VERSION = "0.1.2";
 // Official public Discord detectable-application ID for Europa Universalis IV (not user-specific).
 pub const DISCORD_APP_ID = "363409417632481280";
 pub const EU4_STEAM_APP_ID = "236850";

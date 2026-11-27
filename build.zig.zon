@@ -1,6 +1,6 @@
 .{
     .name = .eu4_rpc,
-    .version = "0.1.1",
+    .version = "0.1.2",
     .fingerprint = 0x7433d4d6904d738d,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},

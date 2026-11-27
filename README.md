@@ -6,7 +6,7 @@
   Show your **Europa Universalis IV** country, ruler title, current year, historical Age, live wars, and game version on your Discord profile automatically — including live mid-game nation switches, formable tags, and custom nations. Free, open-source, **100% pure Zig** native tool for **Windows (`.exe` installer)** and **Linux**, licensed under **GPL-3.0**.
 
   <p>
-    <a href="https://github.com/buntatoes/eu4-rpc/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.1-blue" alt="Latest Release" /></a>
+    <a href="https://github.com/buntatoes/eu4-rpc/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.2-blue" alt="Latest Release" /></a>
     <a href="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml"><img src="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="#building--packaging-from-source"><img src="assets/badge-zig.svg" alt="Language: Zig 0.17" /></a>
     <a href="#installation--setup"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue" alt="Platform: Windows | Linux" /></a>
@@ -32,8 +32,8 @@
 - **100% VAC-Safe, Ironman & Achievement Safe**: Strictly external and read-only — never calls `OpenProcess` or `ReadProcessMemory`, never injects DLLs, never hooks game code, never modifies save files or game checksums, and never calls `SteamAPI_Init`.
 - **Zero Console Popups**: Uses native Win32 `CreateToolhelp32Snapshot` on Windows (and `/proc` on Linux) to watch `eu4.exe` silently in the background.
 - **Zero-Setup Discord Linking**: Automatically connects to your running Discord desktop app over local IPC using Discord's official public `Europa Universalis IV` detectable-application ID (`363409417632481280`). No Discord Developer Portal app or manual configuration needed.
-- **Windows `.exe` Installer + Desktop Shortcut**: `EU4-RPC-Setup-v0.1.1-win64.exe` (written in 100% pure Zig) installs `eu4-rpc.exe` to `%LOCALAPPDATA%\EU4-RPC`, creates Desktop & Start Menu shortcuts that launch Europa Universalis IV (Steam AppID `236850`) with Discord Rich Presence, and registers Windows Add/Remove Programs uninstall support.
-- **Linux Package**: `eu4-rpc-linux-x86_64.tar.gz` bundles the prebuilt native `x86_64` Linux binary with built-in `./eu4-rpc --install` / `--uninstall` desktop integration for `~/.local`.
+- **Windows `.exe` Installer + Desktop Shortcut**: `EU4-RPC-Setup-v0.1.2-win64.exe` (written in 100% pure Zig) installs `eu4-rpc.exe` to `%LOCALAPPDATA%\EU4-RPC`, creates Desktop & Start Menu shortcuts that launch Europa Universalis IV (Steam AppID `236850`) with Discord Rich Presence, and registers Windows Add/Remove Programs uninstall support.
+- **Linux Native & Steam Proton Package**: `eu4-rpc-linux-x86_64.tar.gz` bundles the prebuilt native `x86_64` Linux binary with built-in `./eu4-rpc --install` / `--uninstall` desktop integration for `~/.local`, supporting both native Linux EU4 and Steam Proton / Wine across standard, Flatpak, and custom Steam library drives.
 
 ## Installation & Setup
 
@@ -41,8 +41,8 @@ Requires Steam, Europa Universalis IV, and the Discord desktop app running. Make
 
 ### Windows (`.exe` Installer)
 
-1. Download `EU4-RPC-Setup-v0.1.1-win64.exe` from the [Releases](../../releases) page.
-2. Run `EU4-RPC-Setup-v0.1.1-win64.exe` to install to `%LOCALAPPDATA%\EU4-RPC` and create the **"EU4 RPC"** Desktop shortcut.
+1. Download `EU4-RPC-Setup-v0.1.2-win64.exe` from the [Releases](../../releases) page.
+2. Run `EU4-RPC-Setup-v0.1.2-win64.exe` to install to `%LOCALAPPDATA%\EU4-RPC` and create the **"EU4 RPC"** Desktop shortcut.
 3. Double-click **"EU4 RPC"** on your Desktop to launch Europa Universalis IV with Discord Rich Presence automatically.
 
 ### Linux (`.tar.gz` Native Binary)
@@ -63,7 +63,7 @@ eu4-rpc
 | `--once` | Probe current EU4 telemetry once, print status, and exit. |
 | `--install` | Install binary, icon, and XDG desktop entry to `~/.local` (Linux). |
 | `--uninstall` | Remove installed binary and XDG desktop entry (Linux). |
-| `-v`, `--version` | Print version (`v0.1.1`) and exit. |
+| `-v`, `--version` | Print version (`v0.1.2`) and exit. |
 | `-h`, `--help` | Show CLI usage help. |
 
 ## Building & Packaging from Source
@@ -80,7 +80,7 @@ zig build test
 # Build optimized native executable
 zig build -Doptimize=ReleaseSafe
 
-# Build both dist/EU4-RPC-Setup-v0.1.1-win64.exe and dist/eu4-rpc-linux-x86_64.tar.gz
+# Build both dist/EU4-RPC-Setup-v0.1.2-win64.exe and dist/eu4-rpc-linux-x86_64.tar.gz
 zig build package
 ```
 
