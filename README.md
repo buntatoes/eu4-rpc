@@ -8,7 +8,7 @@
   <p>
     <a href="https://github.com/buntatoes/eu4-rpc/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.1-blue" alt="Latest Release" /></a>
     <a href="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml"><img src="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-    <a href="#installation--setup"><img src="https://img.shields.io/badge/language-Zig%200.17-F7A41D?logo=zig&logoColor=white" alt="Zig 0.17" /></a>
+    <a href="#building--packaging-from-source"><img src="assets/badge-zig.svg" alt="Language: Zig 0.17" /></a>
     <a href="#installation--setup"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue" alt="Platform: Windows | Linux" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0" /></a>
   </p>
