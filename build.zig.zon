@@ -1,0 +1,14 @@
+.{
+    .name = .eu4_rpc,
+    .version = "0.1.0",
+    .fingerprint = 0x7433d4d6904d738d,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "LICENSE",
+        "README.md",
+    },
+}

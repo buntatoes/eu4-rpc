@@ -1,0 +1,8 @@
+/zig-out/
+/zig-out-linux/
+/.zig-cache/
+/dist/
+*.o
+*.obj
+*.res
+*.exe

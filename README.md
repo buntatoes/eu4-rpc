@@ -1,0 +1,84 @@
+<div align="center">
+  <img src="assets/icon.png" alt="EU4 RPC" width="120" />
+
+  # EU4 Rich Presence for Discord
+
+  Show your **Europa Universalis IV** country, current year, historical Age, campaign status, and game version on your Discord profile automatically — including live mid-game nation switches and formable tags. Free, open-source, **100% pure Zig** native tool for **Windows (`.exe` installer)** and **Linux**, licensed under **GPL-3.0**.
+
+  <p>
+    <a href="https://github.com/buntatoes/eu4-rpc/releases/latest"><img src="https://img.shields.io/badge/release-v0.1-blue" alt="Latest Release" /></a>
+    <a href="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml"><img src="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+    <a href="#installation--setup"><img src="https://img.shields.io/badge/language-Zig%200.17-F7A41D?logo=zig&logoColor=white" alt="Zig 0.17" /></a>
+    <a href="#installation--setup"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue" alt="Platform: Windows | Linux" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0" /></a>
+  </p>
+
+</div>
+
+## Features
+
+- **100% Pure Zig (Zero Runtime Dependencies)**: Every component — the EU4 telemetry daemon, Discord IPC client, Windows GUI setup installer, Linux desktop installer, and release packager — is written strictly in Zig. End users need no runtime installed.
+- **Dynamic Live EU4 Telemetry**:
+  - Reads live **Steam Rich Presence** published directly by `eu4.exe` (via Steam's local IPC `steamclient64.dll` / `steamclient.so`, scoped strictly to AppID `236850` while EU4 is running) so your displayed country and date update dynamically as you play, load saves, form new nations, or tag-switch mid-game — works with any vanilla, formable, custom, or modded nation.
+  - Reads `logs/game.log` to display the installed EU4 version (e.g., `EU4 v1.37.5.0 Inca`).
+  - Displays EU4's four historical Ages (`Age of Discovery`, `Age of Reformation`, `Age of Absolutism`, `Age of Revolutions`).
+- **Ironman & Achievement Safe**: Strictly read-only — never reads EU4 process memory, modifies save files, installs mods, or alters checksums.
+- **Zero Console Popups**: Uses native Win32 `CreateToolhelp32Snapshot` on Windows (and `/proc` on Linux) to watch `eu4.exe` silently in the background.
+- **Zero-Setup Discord Linking**: Automatically connects to your running Discord desktop app over local IPC using Discord's official public `Europa Universalis IV` detectable-application ID (`363409417632481280`). No Discord Developer Portal app or manual configuration needed.
+- **Windows `.exe` Installer + Desktop Shortcut**: `EU4-RPC-Setup-v0.1-win64.exe` (written in pure Zig) installs `eu4-rpc.exe` to `%LOCALAPPDATA%\EU4-RPC`, creates Desktop & Start Menu shortcuts that launch Europa Universalis IV (Steam AppID `236850`) with Discord Rich Presence, and registers Windows Add/Remove Programs uninstall support.
+- **Linux Package**: `eu4-rpc-linux-x86_64.tar.gz` bundles the prebuilt native `x86_64` Linux binary with built-in `./eu4-rpc --install` / `--uninstall` desktop integration for `~/.local`.
+
+## Installation & Setup
+
+Requires Steam, Europa Universalis IV, and the Discord desktop app running. Make sure EU4's in-game **Rich Presence** setting is enabled (on by default).
+
+### Windows (`.exe` Installer)
+
+1. Download `EU4-RPC-Setup-v0.1-win64.exe` from the [Releases](../../releases) page.
+2. Run `EU4-RPC-Setup-v0.1-win64.exe` to install to `%LOCALAPPDATA%\EU4-RPC` and create the **"EU4 RPC"** Desktop shortcut.
+3. Double-click **"EU4 RPC"** on your Desktop to launch Europa Universalis IV with Discord Rich Presence automatically.
+
+### Linux (`.tar.gz` Native Binary)
+
+```bash
+tar -xzf eu4-rpc-linux-x86_64.tar.gz
+cd eu4-rpc-linux-x86_64
+./eu4-rpc --install
+eu4-rpc
+```
+
+## CLI Flags
+
+| Flag | Description |
+|------|-------------|
+| `--no-launch` | Skip launching Europa Universalis IV via Steam on startup. |
+| `--keep-open` | Keep running after EU4 closes. |
+| `--once` | Probe current EU4 telemetry once, print status, and exit. |
+| `--install` | Install binary, icon, and XDG desktop entry to `~/.local` (Linux). |
+| `--uninstall` | Remove installed binary and XDG desktop entry (Linux). |
+| `-v`, `--version` | Print version (`v0.1.0`) and exit. |
+| `-h`, `--help` | Show CLI usage help. |
+
+## Building & Packaging from Source
+
+Requires only [Zig 0.17.1](https://ziglang.org/download/).
+
+```bash
+git clone https://github.com/buntatoes/eu4-rpc.git
+cd eu4-rpc
+
+# Run unit tests
+zig build test
+
+# Build optimized native executable
+zig build -Doptimize=ReleaseSafe
+
+# Build both dist/EU4-RPC-Setup-v0.1-win64.exe and dist/eu4-rpc-linux-x86_64.tar.gz
+zig build package
+```
+
+## License & Disclaimer
+
+Licensed under the **GNU General Public License v3.0 ([GPL-3.0](LICENSE))** by **Buntato**.
+
+Not affiliated with, endorsed by, or connected to Paradox Interactive AB. **Europa Universalis IV** and all related names and trademarks are the property of **Paradox Interactive AB**.

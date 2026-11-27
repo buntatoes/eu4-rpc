@@ -1,0 +1,2 @@
+*.zig linguist-language=Zig linguist-detectable=true
+build.zig.zon linguist-language=Zig linguist-detectable=true
