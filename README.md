@@ -15,6 +15,12 @@
 
 </div>
 
+## Preview
+
+<div align="center">
+  <img src="assets/preview.png" alt="EU4 Discord Rich Presence showing Portugal (1444), Regent, Age of Discovery, and v1.37.5.0" width="416" />
+</div>
+
 ## Features
 
 - **100% Pure Zig (Zero Runtime Dependencies)**: Every single source file — the EU4 telemetry daemon, Discord IPC client, Windows GUI setup installer, Linux desktop installer, and `.tar.gz` release packager — is written strictly in Zig. End users need no runtime installed.
