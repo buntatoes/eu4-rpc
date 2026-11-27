@@ -125,7 +125,7 @@ fn copyFileLinux(src_z: [*:0]const u8, dst_z: [*:0]const u8) bool {
 
 fn installLinux() void {
     if (builtin.os.tag == .windows) {
-        _ = printf("On Windows, run EU4-RPC-Setup-v0.1-win64.exe to install.\n");
+        _ = printf("On Windows, run EU4-RPC-Setup-v0.1.1-win64.exe to install.\n");
         return;
     }
 
