@@ -45,6 +45,9 @@ Requires Steam, Europa Universalis IV, and the Discord desktop app running. Make
 2. Run `EU4-RPC-Setup-v0.1.2-win64.exe` to install to `%LOCALAPPDATA%\EU4-RPC` and create the **"EU4 RPC"** Desktop shortcut.
 3. Double-click **"EU4 RPC"** on your Desktop to launch Europa Universalis IV with Discord Rich Presence automatically.
 
+> [!NOTE]
+> Windows may show a **"Windows protected your PC"** warning. This happens because the app is not signed, not because it is harmful. Click **More info**, then **Run anyway**. If you'd rather verify the code yourself, [build from source](#building--packaging-from-source).
+
 ### Linux (`.tar.gz` Native Binary)
 
 ```bash
