@@ -11,6 +11,7 @@ fn addCoreExecutable(
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .strip = (optimize != .debug),
     });
 
     const main_mod = b.createModule(.{
@@ -18,6 +19,7 @@ fn addCoreExecutable(
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .strip = (optimize != .debug),
         .imports = &.{
             .{ .name = "eu4_rpc", .module = mod },
         },
@@ -104,6 +106,7 @@ pub fn build(b: *std.Build) void {
         .target = win_target,
         .optimize = .safe,
         .link_libc = true,
+        .strip = true,
     });
     installer_mod.addAnonymousImport("payload_exe", .{ .root_source_file = win_exe.getEmittedBin() });
     installer_mod.addAnonymousImport("icon_ico", .{ .root_source_file = b.path("assets/icon.ico") });
@@ -118,7 +121,7 @@ pub fn build(b: *std.Build) void {
     attachWindowsIcon(b, installer_mod);
 
     const setup_exe = b.addExecutable(.{
-        .name = "EU4-RPC-Setup-v0.1.1-win64",
+        .name = "EU4-RPC-Setup-v0.1.2-win64",
         .root_module = installer_mod,
     });
     setup_exe.subsystem = .windows;
@@ -126,7 +129,7 @@ pub fn build(b: *std.Build) void {
     const install_setup = b.addInstallFileWithDir(
         setup_exe.getEmittedBin(),
         .{ .custom = "../dist" },
-        "EU4-RPC-Setup-v0.1.1-win64.exe",
+        "EU4-RPC-Setup-v0.1.2-win64.exe",
     );
     package_step.dependOn(&install_setup.step);
 
