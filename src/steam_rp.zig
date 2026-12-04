@@ -8,8 +8,8 @@ const eu4_files = @import("eu4_files.zig");
 const win = if (builtin.os.tag == .windows) struct {
     const HMODULE = ?*anyopaque;
     extern "kernel32" fn SetEnvironmentVariableA(lpName: [*:0]const u8, lpValue: [*:0]const u8) callconv(.winapi) i32;
-    extern "kernel32" fn SetDllDirectoryA(lpPathName: ?[*:0]const u8) callconv(.winapi) i32;
-    extern "kernel32" fn LoadLibraryA(lpLibFileName: [*:0]const u8) callconv(.winapi) HMODULE;
+    extern "kernel32" fn SetDllDirectoryW(lpPathName: ?[*:0]const u16) callconv(.winapi) i32;
+    extern "kernel32" fn LoadLibraryW(lpLibFileName: [*:0]const u16) callconv(.winapi) HMODULE;
     extern "kernel32" fn GetProcAddress(hModule: HMODULE, lpProcName: [*:0]const u8) callconv(.winapi) ?*anyopaque;
 } else struct {};
 
@@ -440,15 +440,14 @@ pub const SteamRichPresence = struct {
         const create_iface: CreateInterfaceFn = blk: {
             if (builtin.os.tag == .windows) {
                 if (std.mem.lastIndexOfAny(u8, lib_path, "\\/")) |sep| {
-                    var dir_buf: [512]u8 = undefined;
-                    @memcpy(dir_buf[0..sep], lib_path[0..sep]);
-                    dir_buf[sep] = 0;
-                    _ = win.SetDllDirectoryA(@ptrCast(&dir_buf));
+                    var dir_w: [1024]u16 = undefined;
+                    if (eu4_files.utf8ToUtf16Z(lib_path[0..sep], &dir_w)) |dw| {
+                        _ = win.SetDllDirectoryW(dw.ptr);
+                    }
                 }
-                var lib_z: [513]u8 = undefined;
-                @memcpy(lib_z[0..lib_path.len], lib_path);
-                lib_z[lib_path.len] = 0;
-                const h = win.LoadLibraryA(@ptrCast(&lib_z)) orelse return;
+                var lib_w: [1024]u16 = undefined;
+                const lw = eu4_files.utf8ToUtf16Z(lib_path, &lib_w) orelse return;
+                const h = win.LoadLibraryW(lw.ptr) orelse return;
                 const sym = win.GetProcAddress(h, "CreateInterface") orelse return;
                 break :blk @ptrCast(@alignCast(sym));
             } else {

@@ -11,18 +11,26 @@ extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
 const win = if (builtin.os.tag == .windows) struct {
     const HKEY = ?*anyopaque;
     const HANDLE = ?*anyopaque;
+    const INVALID_HANDLE_VALUE: HANDLE = @ptrFromInt(std.math.maxInt(usize));
     const HKEY_CURRENT_USER: HKEY = @ptrFromInt(0x80000001);
+    const HKEY_LOCAL_MACHINE: HKEY = @ptrFromInt(0x80000002);
     const KEY_READ: u32 = 0x20019;
     const ERROR_SUCCESS: i32 = 0;
     const INVALID_FILE_ATTRIBUTES: u32 = 0xFFFFFFFF;
     const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
     const CSIDL_PERSONAL: i32 = 0x0005;
+    const GENERIC_READ: u32 = 0x80000000;
+    const FILE_SHARE_READ: u32 = 0x00000001;
+    const FILE_SHARE_WRITE: u32 = 0x00000002;
+    const FILE_SHARE_DELETE: u32 = 0x00000004;
+    const OPEN_EXISTING: u32 = 3;
 
-    const STARTUPINFOA = extern struct {
+    const STARTUPINFOW = extern struct {
         cb: u32,
-        lpReserved: ?[*:0]u8,
-        lpDesktop: ?[*:0]u8,
-        lpTitle: ?[*:0]u8,
+        lpReserved: ?[*:0]u16,
+        lpDesktop: ?[*:0]u16,
+        lpTitle: ?[*:0]u16,
         dwX: u32,
         dwY: u32,
         dwXSize: u32,
@@ -46,42 +54,68 @@ const win = if (builtin.os.tag == .windows) struct {
         dwThreadId: u32,
     };
 
-    extern "kernel32" fn GetFileAttributesA(lpFileName: [*:0]const u8) callconv(.winapi) u32;
-    extern "kernel32" fn CreateProcessA(
-        lpApplicationName: ?[*:0]const u8,
-        lpCommandLine: ?[*:0]u8,
+    extern "kernel32" fn GetFileAttributesW(lpFileName: [*:0]const u16) callconv(.winapi) u32;
+    extern "kernel32" fn CreateFileW(
+        lpFileName: [*:0]const u16,
+        dwDesiredAccess: u32,
+        dwShareMode: u32,
+        lpSecurityAttributes: ?*anyopaque,
+        dwCreationDisposition: u32,
+        dwFlagsAndAttributes: u32,
+        hTemplateFile: HANDLE,
+    ) callconv(.winapi) HANDLE;
+    extern "kernel32" fn ReadFile(
+        hFile: HANDLE,
+        lpBuffer: [*]u8,
+        nNumberOfBytesToRead: u32,
+        lpNumberOfBytesRead: *u32,
+        lpOverlapped: ?*anyopaque,
+    ) callconv(.winapi) i32;
+    extern "kernel32" fn GetEnvironmentVariableW(
+        lpName: [*:0]const u16,
+        lpBuffer: [*]u16,
+        nSize: u32,
+    ) callconv(.winapi) u32;
+    extern "kernel32" fn ExpandEnvironmentStringsW(
+        lpSrc: [*:0]const u16,
+        lpDst: [*]u16,
+        nSize: u32,
+    ) callconv(.winapi) u32;
+    extern "kernel32" fn CreateProcessW(
+        lpApplicationName: ?[*:0]const u16,
+        lpCommandLine: ?[*:0]u16,
         lpProcessAttributes: ?*anyopaque,
         lpThreadAttributes: ?*anyopaque,
         bInheritHandles: i32,
         dwCreationFlags: u32,
         lpEnvironment: ?*anyopaque,
-        lpCurrentDirectory: ?[*:0]const u8,
-        lpStartupInfo: *STARTUPINFOA,
+        lpCurrentDirectory: ?[*:0]const u16,
+        lpStartupInfo: *STARTUPINFOW,
         lpProcessInformation: *PROCESS_INFORMATION,
     ) callconv(.winapi) i32;
     extern "kernel32" fn CloseHandle(hObject: HANDLE) callconv(.winapi) i32;
-    extern "advapi32" fn RegOpenKeyExA(
+    extern "advapi32" fn RegOpenKeyExW(
         hKey: HKEY,
-        lpSubKey: [*:0]const u8,
+        lpSubKey: [*:0]const u16,
         ulOptions: u32,
         samDesired: u32,
         phkResult: *HKEY,
     ) callconv(.winapi) i32;
-    extern "advapi32" fn RegQueryValueExA(
+    extern "advapi32" fn RegQueryValueExW(
         hKey: HKEY,
-        lpValueName: [*:0]const u8,
+        lpValueName: [*:0]const u16,
         lpReserved: ?*u32,
         lpType: ?*u32,
         lpData: ?[*]u8,
         lpcbData: ?*u32,
     ) callconv(.winapi) i32;
     extern "advapi32" fn RegCloseKey(hKey: HKEY) callconv(.winapi) i32;
-    extern "shell32" fn SHGetFolderPathA(
+    extern "shell32" fn SHGetFolderPathW(
         hwnd: ?*anyopaque,
         csidl: i32,
         hToken: HANDLE,
         dwFlags: u32,
-        pszPath: [*]u8,
+        pszPath: [*]u16,
     ) callconv(.winapi) i32;
 } else struct {};
 
@@ -99,18 +133,98 @@ const posix = if (builtin.os.tag != .windows) struct {
 
 const bufPrintZ = @import("root.zig").bufPrintZ;
 
-pub fn fileExists(path_z: [*:0]const u8) bool {
+pub fn utf8ToUtf16Z(src: []const u8, out: []u16) ?[:0]u16 {
+    if (out.len == 0) return null;
+    const n = std.unicode.utf8ToUtf16Le(out[0 .. out.len - 1], src) catch return null;
+    out[n] = 0;
+    return out[0..n :0];
+}
+
+pub fn utf16ToUtf8(src: []const u16, out: []u8) ?[]const u8 {
+    const n = std.unicode.utf16LeToUtf8(out, src) catch return null;
+    return out[0..n];
+}
+
+pub fn utf16Len(ptr: [*:0]const u16) usize {
+    var i: usize = 0;
+    while (ptr[i] != 0) : (i += 1) {}
+    return i;
+}
+
+pub fn getEnvUtf8(name: [:0]const u8, out_buf: []u8) ?[]const u8 {
     if (builtin.os.tag == .windows) {
-        const attr = win.GetFileAttributesA(path_z);
+        var name_w: [128]u16 = undefined;
+        const nw = utf8ToUtf16Z(name, &name_w) orelse return null;
+        var val_w: [1024]u16 = undefined;
+        const n = win.GetEnvironmentVariableW(nw.ptr, &val_w, val_w.len);
+        if (n == 0 or n >= val_w.len) return null;
+        return utf16ToUtf8(val_w[0..n], out_buf);
+    } else {
+        const p = getenv(name.ptr) orelse return null;
+        const s = std.mem.span(p);
+        if (s.len == 0 or s.len > out_buf.len) return null;
+        @memcpy(out_buf[0..s.len], s);
+        return out_buf[0..s.len];
+    }
+}
+
+fn readWinRegString(root_key: if (builtin.os.tag == .windows) win.HKEY else void, subkey_u8: []const u8, value_u8: []const u8, out_buf: []u8) ?[]const u8 {
+    if (builtin.os.tag != .windows) return null;
+    var sk_w: [256]u16 = undefined;
+    var val_w: [128]u16 = undefined;
+    const sk = utf8ToUtf16Z(subkey_u8, &sk_w) orelse return null;
+    const vn = utf8ToUtf16Z(value_u8, &val_w) orelse return null;
+
+    var hkey: win.HKEY = null;
+    if (win.RegOpenKeyExW(root_key, sk.ptr, 0, win.KEY_READ, &hkey) != win.ERROR_SUCCESS) return null;
+    defer _ = win.RegCloseKey(hkey);
+
+    var raw_w: [1024]u16 = std.mem.zeroes([1024]u16);
+    var byte_len: u32 = @intCast((raw_w.len - 1) * 2);
+    var reg_type: u32 = 0;
+    if (win.RegQueryValueExW(hkey, vn.ptr, null, &reg_type, @ptrCast(&raw_w), &byte_len) != win.ERROR_SUCCESS or byte_len < 2) {
+        return null;
+    }
+
+    var exp_w: [1024]u16 = std.mem.zeroes([1024]u16);
+    const exp_n = win.ExpandEnvironmentStringsW(@ptrCast(&raw_w), &exp_w, exp_w.len);
+    const src_slice = if (exp_n > 1 and exp_n <= exp_w.len)
+        exp_w[0 .. exp_n - 1]
+    else
+        raw_w[0..utf16Len(@ptrCast(&raw_w))];
+
+    const s = utf16ToUtf8(src_slice, out_buf) orelse return null;
+    return if (s.len > 0) s else null;
+}
+
+fn normalizeWinPathInPlace(buf: []u8, len: usize) []const u8 {
+    for (buf[0..len]) |*ch| {
+        if (ch.* == '/') ch.* = '\\';
+    }
+    var trimmed_len = len;
+    while (trimmed_len > 3 and buf[trimmed_len - 1] == '\\') : (trimmed_len -= 1) {}
+    return buf[0..trimmed_len];
+}
+
+pub fn fileExists(path_z: [*:0]const u8) bool {
+    const path = std.mem.span(path_z);
+    if (builtin.os.tag == .windows) {
+        var wbuf: [1024]u16 = undefined;
+        const w = utf8ToUtf16Z(path, &wbuf) orelse return false;
+        const attr = win.GetFileAttributesW(w.ptr);
         return attr != win.INVALID_FILE_ATTRIBUTES and (attr & win.FILE_ATTRIBUTE_DIRECTORY) == 0;
     } else {
-        return posix.access(path_z, posix.F_OK) == 0;
+        if (posix.access(path_z, posix.F_OK) != 0) return false;
+        return !dirExists(path_z);
     }
 }
 
 pub fn dirExists(path_z: [*:0]const u8) bool {
+    const path = std.mem.span(path_z);
     if (builtin.os.tag == .windows) {
-        const attr = win.GetFileAttributesA(path_z);
+        var wbuf: [1024]u16 = undefined;
+        const w = utf8ToUtf16Z(path, &wbuf) orelse return false;
+        const attr = win.GetFileAttributesW(w.ptr);
         return attr != win.INVALID_FILE_ATTRIBUTES and (attr & win.FILE_ATTRIBUTE_DIRECTORY) != 0;
     } else {
         const d = posix.opendir(path_z) orelse return false;
@@ -121,14 +235,18 @@ pub fn dirExists(path_z: [*:0]const u8) bool {
 
 pub fn findSteamRoot(buf: []u8) ?[]const u8 {
     if (builtin.os.tag == .windows) {
-        var hkey: win.HKEY = null;
-        if (win.RegOpenKeyExA(win.HKEY_CURRENT_USER, "Software\\Valve\\Steam", 0, win.KEY_READ, &hkey) == win.ERROR_SUCCESS) {
-            defer _ = win.RegCloseKey(hkey);
-            var val_len: u32 = @intCast(buf.len - 1);
-            var reg_type: u32 = 0;
-            if (win.RegQueryValueExA(hkey, "SteamPath", null, &reg_type, buf.ptr, &val_len) == win.ERROR_SUCCESS and val_len > 1) {
-                const s = std.mem.trimEnd(u8, buf[0..val_len], "\x00");
-                if (s.len > 0) return s;
+        const reg_queries = [_]struct { root_key: win.HKEY, subkey: []const u8, val: []const u8 }{
+            .{ .root_key = win.HKEY_CURRENT_USER, .subkey = "Software\\Valve\\Steam", .val = "SteamPath" },
+            .{ .root_key = win.HKEY_LOCAL_MACHINE, .subkey = "SOFTWARE\\WOW6432Node\\Valve\\Steam", .val = "InstallPath" },
+            .{ .root_key = win.HKEY_LOCAL_MACHINE, .subkey = "SOFTWARE\\Valve\\Steam", .val = "InstallPath" },
+        };
+        for (reg_queries) |q| {
+            var tmp: [512]u8 = undefined;
+            if (readWinRegString(q.root_key, q.subkey, q.val, &tmp)) |s| {
+                const norm = normalizeWinPathInPlace(&tmp, s.len);
+                if (bufPrintZ(buf, "{s}", .{norm})) |p| {
+                    if (dirExists(p.ptr)) return p;
+                } else |_| {}
             }
         }
         const fallbacks = [_][:0]const u8{
@@ -137,9 +255,7 @@ pub fn findSteamRoot(buf: []u8) ?[]const u8 {
         };
         for (fallbacks) |fb| {
             if (dirExists(fb.ptr)) {
-                @memcpy(buf[0..fb.len], fb);
-                buf[fb.len] = 0;
-                return buf[0..fb.len];
+                return bufPrintZ(buf, "{s}", .{fb}) catch null;
             }
         }
         return null;
@@ -283,14 +399,16 @@ const DirBest = struct {
 
 pub fn findEu4UserDataDir(buf: []u8) ?[]const u8 {
     if (builtin.os.tag == .windows) {
-        var docs: [260]u8 = std.mem.zeroes([260]u8);
-        if (win.SHGetFolderPathA(null, win.CSIDL_PERSONAL, null, 0, &docs) == 0) {
-            const docs_slice = std.mem.span(@as([*:0]const u8, @ptrCast(&docs)));
-            const p = bufPrintZ(buf, "{s}\\Paradox Interactive\\Europa Universalis IV", .{docs_slice}) catch return null;
-            if (dirExists(p.ptr)) return p;
+        var docs_w: [512]u16 = std.mem.zeroes([512]u16);
+        if (win.SHGetFolderPathW(null, win.CSIDL_PERSONAL, null, 0, &docs_w) == 0) {
+            var docs_u8: [512]u8 = undefined;
+            if (utf16ToUtf8(docs_w[0..utf16Len(@ptrCast(&docs_w))], &docs_u8)) |docs_slice| {
+                const p = bufPrintZ(buf, "{s}\\Paradox Interactive\\Europa Universalis IV", .{docs_slice}) catch return null;
+                if (dirExists(p.ptr)) return p;
+            }
         }
-        if (getenv("USERPROFILE")) |home_ptr| {
-            const home = std.mem.span(home_ptr);
+        var home_buf: [512]u8 = undefined;
+        if (getEnvUtf8("USERPROFILE", &home_buf)) |home| {
             const cands = [_][]const u8{
                 "OneDrive\\Documents\\Paradox Interactive\\Europa Universalis IV",
                 "Documents\\Paradox Interactive\\Europa Universalis IV",
@@ -408,14 +526,38 @@ pub fn parseGameLogVersion(content: []const u8, out_buf: []u8) ?[]const u8 {
 }
 
 pub fn readEu4GameVersion(user_data_dir: []const u8, out_buf: []u8) ?[]const u8 {
-    var log_path_buf: [512]u8 = undefined;
+    var log_path_buf: [600]u8 = undefined;
     const sep = if (builtin.os.tag == .windows) "\\" else "/";
     const log_path = bufPrintZ(&log_path_buf, "{s}{s}logs{s}game.log", .{ user_data_dir, sep, sep }) catch return null;
-    const fp = fopen(log_path.ptr, "rb") orelse return null;
-    defer _ = fclose(fp);
 
-    var file_buf: [1024]u8 = undefined;
-    const n = fread(&file_buf, 1, file_buf.len, fp);
+    var file_buf: [16384]u8 = undefined;
+    var n: usize = 0;
+    if (builtin.os.tag == .windows) {
+        var wbuf: [1024]u16 = undefined;
+        const w = utf8ToUtf16Z(log_path, &wbuf) orelse return null;
+        const h = win.CreateFileW(
+            w.ptr,
+            win.GENERIC_READ,
+            win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE,
+            null,
+            win.OPEN_EXISTING,
+            win.FILE_ATTRIBUTE_NORMAL,
+            null,
+        );
+        if (h == win.INVALID_HANDLE_VALUE) return null;
+        defer _ = win.CloseHandle(h);
+
+        while (n < file_buf.len) {
+            var got: u32 = 0;
+            if (win.ReadFile(h, file_buf[n..].ptr, @intCast(file_buf.len - n), &got, null) == 0 or got == 0) break;
+            n += got;
+        }
+    } else {
+        const fp = fopen(log_path.ptr, "rb") orelse return null;
+        defer _ = fclose(fp);
+        n = fread(&file_buf, 1, file_buf.len, fp);
+    }
+
     if (n == 0) return null;
     return parseGameLogVersion(file_buf[0..n], out_buf);
 }
@@ -426,10 +568,12 @@ pub fn launchEu4ViaSteam() void {
         const root = findSteamRoot(&root_buf) orelse return;
         var cmd_buf: [600]u8 = undefined;
         const cmd = bufPrintZ(&cmd_buf, "\"{s}\\steam.exe\" -applaunch 236850", .{root}) catch return;
-        var si = std.mem.zeroes(win.STARTUPINFOA);
-        si.cb = @sizeOf(win.STARTUPINFOA);
+        var cmd_w: [700]u16 = undefined;
+        const cw = utf8ToUtf16Z(cmd, &cmd_w) orelse return;
+        var si = std.mem.zeroes(win.STARTUPINFOW);
+        si.cb = @sizeOf(win.STARTUPINFOW);
         var pi = std.mem.zeroes(win.PROCESS_INFORMATION);
-        if (win.CreateProcessA(null, @constCast(cmd.ptr), null, null, 0, 0, null, null, &si, &pi) != 0) {
+        if (win.CreateProcessW(null, @constCast(cw.ptr), null, null, 0, 0, null, null, &si, &pi) != 0) {
             _ = win.CloseHandle(pi.hProcess);
             _ = win.CloseHandle(pi.hThread);
         }
@@ -438,12 +582,35 @@ pub fn launchEu4ViaSteam() void {
         if (pid == 0) {
             const pid2 = posix.fork();
             if (pid2 == 0) {
-                const argv = [_:null]?[*:0]const u8{
-                    "steam",
+                const argv_steam = [_:null]?[*:0]const u8{ "steam", "-applaunch", "236850" };
+                _ = posix.execvp("steam", &argv_steam);
+
+                var home_buf: [512]u8 = undefined;
+                if (getEnvUtf8("HOME", &home_buf)) |home| {
+                    var sh_buf: [600]u8 = undefined;
+                    const sh_rels = [_][]const u8{ ".local/share/Steam/steam.sh", ".steam/steam.sh" };
+                    for (sh_rels) |rel| {
+                        if (bufPrintZ(&sh_buf, "{s}/{s}", .{ home, rel })) |sh_path| {
+                            if (fileExists(sh_path.ptr)) {
+                                const argv_sh = [_:null]?[*:0]const u8{ sh_path.ptr, "-applaunch", "236850" };
+                                _ = posix.execvp(sh_path.ptr, &argv_sh);
+                            }
+                        } else |_| {}
+                    }
+                }
+
+                const argv_flatpak = [_:null]?[*:0]const u8{
+                    "flatpak",
+                    "run",
+                    "com.valvesoftware.Steam",
                     "-applaunch",
                     "236850",
                 };
-                _ = posix.execvp("steam", &argv);
+                _ = posix.execvp("flatpak", &argv_flatpak);
+
+                const argv_xdg = [_:null]?[*:0]const u8{ "xdg-open", "steam://rungameid/236850" };
+                _ = posix.execvp("xdg-open", &argv_xdg);
+
                 posix._exit(1);
             }
             posix._exit(0);
@@ -488,4 +655,10 @@ test "extracts library paths from Steam libraryfolders.vdf across arbitrary moun
     try std.testing.expectEqualStrings("/media/games/Steam Library", p1);
 
     try std.testing.expectEqual(@as(?[]const u8, null), nextVdfPathValue(vdf, &cursor, &out));
+}
+
+test "fileExists rejects directories on Linux" {
+    if (builtin.os.tag == .windows) return;
+    try std.testing.expect(dirExists("/tmp"));
+    try std.testing.expect(!fileExists("/tmp"));
 }

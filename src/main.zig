@@ -9,6 +9,7 @@ extern "c" fn time(tloc: ?*i64) i64;
 const win = if (builtin.os.tag == .windows) struct {
     const HANDLE = ?*anyopaque;
     const ERROR_ALREADY_EXISTS: u32 = 183;
+    const CtrlHandlerFn = *const fn (u32) callconv(.winapi) i32;
     extern "kernel32" fn Sleep(dwMilliseconds: u32) callconv(.winapi) void;
     extern "kernel32" fn CreateMutexA(
         lpMutexAttributes: ?*anyopaque,
@@ -17,12 +18,14 @@ const win = if (builtin.os.tag == .windows) struct {
     ) callconv(.winapi) HANDLE;
     extern "kernel32" fn GetLastError() callconv(.winapi) u32;
     extern "kernel32" fn CloseHandle(hObject: HANDLE) callconv(.winapi) i32;
+    extern "kernel32" fn SetConsoleCtrlHandler(handler: ?CtrlHandlerFn, add: i32) callconv(.winapi) i32;
 } else struct {};
 
 const posix = if (builtin.os.tag != .windows) struct {
     const FILE = anyopaque;
     const O_CREAT: c_int = 0o100;
     const O_RDWR: c_int = 2;
+    const O_CLOEXEC: c_int = 0o2000000;
     const F_SETLK: c_int = 6;
     const F_WRLCK: i16 = 1;
     const SEEK_SET: i16 = 0;
@@ -34,10 +37,12 @@ const posix = if (builtin.os.tag != .windows) struct {
         l_pid: i32,
     };
     const SIGINT: c_int = 2;
+    const SIGPIPE: c_int = 13;
     const SIGTERM: c_int = 15;
-    const SigHandler = *const fn (c_int) callconv(.c) void;
-    extern "c" fn signal(sig: c_int, handler: SigHandler) usize;
+    const SIG_IGN: usize = 1;
+    extern "c" fn signal(sig: c_int, handler: usize) usize;
     extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
+    extern "c" fn getuid() u32;
     extern "c" fn usleep(usec: u32) c_int;
     extern "c" fn open(pathname: [*:0]const u8, flags: c_int, ...) c_int;
     extern "c" fn fcntl(fd: c_int, cmd: c_int, ...) c_int;
@@ -60,41 +65,75 @@ fn handleStopSignal(_: c_int) callconv(.c) void {
     g_stop.store(true, .release);
 }
 
+fn handleWinCtrl(_: u32) callconv(.winapi) i32 {
+    g_stop.store(true, .release);
+    return 1;
+}
+
 fn sleepMs(ms: u32) void {
-    if (builtin.os.tag == .windows) {
-        win.Sleep(ms);
-    } else {
-        var remaining: u32 = ms;
-        while (remaining > 0 and !g_stop.load(.acquire)) {
-            const step: u32 = @min(remaining, 100);
+    var remaining: u32 = ms;
+    while (remaining > 0 and !g_stop.load(.acquire)) {
+        const step: u32 = @min(remaining, 100);
+        if (builtin.os.tag == .windows) {
+            win.Sleep(step);
+        } else {
             _ = posix.usleep(step * 1000);
-            remaining -= step;
         }
+        remaining -= step;
     }
 }
 
-fn acquireSingleInstance() bool {
-    if (builtin.os.tag == .windows) {
-        const mtx = win.CreateMutexA(null, 1, "Local\\Eu4RpcZigSingleInstance");
-        if (mtx == null) return false;
-        if (win.GetLastError() == win.ERROR_ALREADY_EXISTS) {
-            _ = win.CloseHandle(mtx);
-            return false;
+const SingleInstanceLock = struct {
+    win_mutex: if (builtin.os.tag == .windows) win.HANDLE else void = if (builtin.os.tag == .windows) null else {},
+    posix_fd: if (builtin.os.tag != .windows) c_int else void = if (builtin.os.tag != .windows) -1 else {},
+
+    fn acquire() ?SingleInstanceLock {
+        if (builtin.os.tag == .windows) {
+            const mtx = win.CreateMutexA(null, 1, "Local\\Eu4RpcZigSingleInstance");
+            if (mtx == null) return null;
+            if (win.GetLastError() == win.ERROR_ALREADY_EXISTS) {
+                _ = win.CloseHandle(mtx);
+                return null;
+            }
+            return .{ .win_mutex = mtx };
+        } else {
+            var lock_buf: [256]u8 = undefined;
+            const lock_path = blk: {
+                if (posix.getenv("XDG_RUNTIME_DIR")) |rt_ptr| {
+                    const rt = std.mem.trimEnd(u8, std.mem.span(rt_ptr), "/");
+                    if (rt.len > 0) {
+                        if (eu4.bufPrintZ(&lock_buf, "{s}/eu4-rpc.lock", .{rt})) |p| break :blk p else |_| {}
+                    }
+                }
+                break :blk eu4.bufPrintZ(&lock_buf, "/tmp/eu4-rpc-{d}.lock", .{posix.getuid()}) catch "/tmp/eu4-rpc.lock";
+            };
+            const fd = posix.open(lock_path.ptr, posix.O_CREAT | posix.O_RDWR | posix.O_CLOEXEC, @as(c_uint, 0o600));
+            if (fd < 0) return .{ .posix_fd = -1 };
+            var fl = std.mem.zeroes(posix.Flock);
+            fl.l_type = posix.F_WRLCK;
+            fl.l_whence = posix.SEEK_SET;
+            if (posix.fcntl(fd, posix.F_SETLK, &fl) < 0) {
+                _ = posix.close(fd);
+                return null;
+            }
+            return .{ .posix_fd = fd };
         }
-        return true;
-    } else {
-        const fd = posix.open("/tmp/eu4-rpc-zig.lock", posix.O_CREAT | posix.O_RDWR, @as(c_uint, 0o600));
-        if (fd < 0) return true;
-        var fl = std.mem.zeroes(posix.Flock);
-        fl.l_type = posix.F_WRLCK;
-        fl.l_whence = posix.SEEK_SET;
-        if (posix.fcntl(fd, posix.F_SETLK, &fl) < 0) {
-            _ = posix.close(fd);
-            return false;
-        }
-        return true;
     }
-}
+
+    fn release(self: *SingleInstanceLock) void {
+        if (builtin.os.tag == .windows) {
+            if (self.win_mutex != null) {
+                _ = win.CloseHandle(self.win_mutex);
+                self.win_mutex = null;
+            }
+        } else {
+            if (self.posix_fd >= 0) {
+                _ = posix.close(self.posix_fd);
+                self.posix_fd = -1;
+            }
+        }
+    }
+};
 
 fn mkdirParentsLinux(path: []const u8) void {
     if (builtin.os.tag == .windows) return;
@@ -140,7 +179,7 @@ fn copyFileLinux(src_z: [*:0]const u8, dst_z: [*:0]const u8) bool {
 
 fn installLinux() void {
     if (builtin.os.tag == .windows) {
-        _ = printf("On Windows, run EU4-RPC-Setup-v0.1.2-win64.exe to install.\n");
+        _ = printf("On Windows, run EU4-RPC-Setup-v%s-win64.exe to install.\n", eu4.VERSION.ptr);
         return;
     }
 
@@ -148,26 +187,35 @@ fn installLinux() void {
         _ = printf("Error: HOME environment variable is not set.\n");
         return;
     };
-    const home = std.mem.span(home_ptr);
-    const prefix = if (posix.getenv("PREFIX")) |p| std.mem.span(p) else blk: {
-        break :blk "";
-    };
+    const home = std.mem.trimEnd(u8, std.mem.span(home_ptr), "/");
+    const explicit_prefix = if (posix.getenv("PREFIX")) |p| std.mem.trimEnd(u8, std.mem.span(p), "/") else "";
 
     var base_buf: [512]u8 = undefined;
-    const base_prefix = if (prefix.len > 0)
-        prefix
+    const base_prefix = if (explicit_prefix.len > 0)
+        explicit_prefix
     else
         eu4.bufPrintZ(&base_buf, "{s}/.local", .{home}) catch return;
+
+    var data_home_buf: [512]u8 = undefined;
+    const share_dir = blk: {
+        if (explicit_prefix.len == 0) {
+            if (posix.getenv("XDG_DATA_HOME")) |xdg_ptr| {
+                const xdg = std.mem.trimEnd(u8, std.mem.span(xdg_ptr), "/");
+                if (xdg.len > 0) break :blk xdg;
+            }
+        }
+        break :blk eu4.bufPrintZ(&data_home_buf, "{s}/share", .{base_prefix}) catch return;
+    };
 
     var app_dir_buf: [512]u8 = undefined;
     var bin_dir_buf: [512]u8 = undefined;
     var desktop_dir_buf: [512]u8 = undefined;
     var icon_dir_buf: [512]u8 = undefined;
 
-    const app_dir = eu4.bufPrintZ(&app_dir_buf, "{s}/share/eu4-rpc", .{base_prefix}) catch return;
+    const app_dir = eu4.bufPrintZ(&app_dir_buf, "{s}/eu4-rpc", .{share_dir}) catch return;
     const bin_dir = eu4.bufPrintZ(&bin_dir_buf, "{s}/bin", .{base_prefix}) catch return;
-    const desktop_dir = eu4.bufPrintZ(&desktop_dir_buf, "{s}/share/applications", .{base_prefix}) catch return;
-    const icon_dir = eu4.bufPrintZ(&icon_dir_buf, "{s}/share/icons/hicolor/256x256/apps", .{base_prefix}) catch return;
+    const desktop_dir = eu4.bufPrintZ(&desktop_dir_buf, "{s}/applications", .{share_dir}) catch return;
+    const icon_dir = eu4.bufPrintZ(&icon_dir_buf, "{s}/icons/hicolor/256x256/apps", .{share_dir}) catch return;
 
     mkdirParentsLinux(app_dir);
     mkdirParentsLinux(bin_dir);
@@ -203,20 +251,37 @@ fn installLinux() void {
     var desktop_dst_buf: [512]u8 = undefined;
     const desktop_dst = eu4.bufPrintZ(&desktop_dst_buf, "{s}/eu4-rpc.desktop", .{desktop_dir}) catch return;
     var desktop_content_buf: [1024]u8 = undefined;
-    const desktop_content = std.fmt.bufPrint(
-        &desktop_content_buf,
-        "[Desktop Entry]\n" ++
-            "Version=1.0\n" ++
-            "Type=Application\n" ++
-            "Name=EU4 RPC\n" ++
-            "Comment=Discord Rich Presence for Europa Universalis IV\n" ++
-            "Exec={s}\n" ++
-            "Icon=eu4-rpc\n" ++
-            "Terminal=false\n" ++
-            "Categories=Game;Utility;\n" ++
-            "StartupNotify=false\n",
-        .{link_path},
-    ) catch return;
+    const has_spaces = std.mem.indexOfScalar(u8, link_path, ' ') != null;
+    const desktop_content = if (has_spaces)
+        std.fmt.bufPrint(
+            &desktop_content_buf,
+            "[Desktop Entry]\n" ++
+                "Version=1.0\n" ++
+                "Type=Application\n" ++
+                "Name=EU4 RPC\n" ++
+                "Comment=Discord Rich Presence for Europa Universalis IV\n" ++
+                "Exec=\"{s}\"\n" ++
+                "Icon=eu4-rpc\n" ++
+                "Terminal=false\n" ++
+                "Categories=Game;Utility;\n" ++
+                "StartupNotify=false\n",
+            .{link_path},
+        ) catch return
+    else
+        std.fmt.bufPrint(
+            &desktop_content_buf,
+            "[Desktop Entry]\n" ++
+                "Version=1.0\n" ++
+                "Type=Application\n" ++
+                "Name=EU4 RPC\n" ++
+                "Comment=Discord Rich Presence for Europa Universalis IV\n" ++
+                "Exec={s}\n" ++
+                "Icon=eu4-rpc\n" ++
+                "Terminal=false\n" ++
+                "Categories=Game;Utility;\n" ++
+                "StartupNotify=false\n",
+            .{link_path},
+        ) catch return;
     _ = writeFileLinux(desktop_dst.ptr, desktop_content);
 
     _ = printf("Installed EU4 RPC to %s\nRun with: %s\n", app_dir.ptr, link_path.ptr);
@@ -228,19 +293,31 @@ fn uninstallLinux() void {
         return;
     }
     const home_ptr = posix.getenv("HOME") orelse return;
-    const home = std.mem.span(home_ptr);
+    const home = std.mem.trimEnd(u8, std.mem.span(home_ptr), "/");
+    const explicit_prefix = if (posix.getenv("PREFIX")) |p| std.mem.trimEnd(u8, std.mem.span(p), "/") else "";
     var base_buf: [512]u8 = undefined;
-    const base_prefix = if (posix.getenv("PREFIX")) |p|
-        std.mem.span(p)
+    const base_prefix = if (explicit_prefix.len > 0)
+        explicit_prefix
     else
         eu4.bufPrintZ(&base_buf, "{s}/.local", .{home}) catch return;
 
-    var p_buf: [512]u8 = undefined;
+    var data_home_buf: [512]u8 = undefined;
+    const share_dir = blk: {
+        if (explicit_prefix.len == 0) {
+            if (posix.getenv("XDG_DATA_HOME")) |xdg_ptr| {
+                const xdg = std.mem.trimEnd(u8, std.mem.span(xdg_ptr), "/");
+                if (xdg.len > 0) break :blk xdg;
+            }
+        }
+        break :blk eu4.bufPrintZ(&data_home_buf, "{s}/share", .{base_prefix}) catch return;
+    };
+
+    var p_buf: [560]u8 = undefined;
     if (eu4.bufPrintZ(&p_buf, "{s}/bin/eu4-rpc", .{base_prefix})) |p| _ = posix.unlink(p.ptr) else |_| {}
-    if (eu4.bufPrintZ(&p_buf, "{s}/share/applications/eu4-rpc.desktop", .{base_prefix})) |p| _ = posix.unlink(p.ptr) else |_| {}
-    if (eu4.bufPrintZ(&p_buf, "{s}/share/icons/hicolor/256x256/apps/eu4-rpc.png", .{base_prefix})) |p| _ = posix.unlink(p.ptr) else |_| {}
-    if (eu4.bufPrintZ(&p_buf, "{s}/share/eu4-rpc/eu4-rpc", .{base_prefix})) |p| _ = posix.unlink(p.ptr) else |_| {}
-    if (eu4.bufPrintZ(&p_buf, "{s}/share/eu4-rpc", .{base_prefix})) |p| _ = posix.rmdir(p.ptr) else |_| {}
+    if (eu4.bufPrintZ(&p_buf, "{s}/applications/eu4-rpc.desktop", .{share_dir})) |p| _ = posix.unlink(p.ptr) else |_| {}
+    if (eu4.bufPrintZ(&p_buf, "{s}/icons/hicolor/256x256/apps/eu4-rpc.png", .{share_dir})) |p| _ = posix.unlink(p.ptr) else |_| {}
+    if (eu4.bufPrintZ(&p_buf, "{s}/eu4-rpc/eu4-rpc", .{share_dir})) |p| _ = posix.unlink(p.ptr) else |_| {}
+    if (eu4.bufPrintZ(&p_buf, "{s}/eu4-rpc", .{share_dir})) |p| _ = posix.rmdir(p.ptr) else |_| {}
     _ = printf("Uninstalled EU4 RPC.\n");
 }
 
@@ -318,20 +395,24 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    if (!acquireSingleInstance()) {
+    var instance_lock = SingleInstanceLock.acquire() orelse {
         if (!no_launch and !eu4.process.eu4Running()) {
             eu4.eu4_files.launchEu4ViaSteam();
         }
         return;
-    }
+    };
+    defer instance_lock.release();
 
     if (!no_launch and !eu4.process.eu4Running()) {
         eu4.eu4_files.launchEu4ViaSteam();
     }
 
-    if (builtin.os.tag != .windows) {
-        _ = posix.signal(posix.SIGINT, handleStopSignal);
-        _ = posix.signal(posix.SIGTERM, handleStopSignal);
+    if (builtin.os.tag == .windows) {
+        _ = win.SetConsoleCtrlHandler(handleWinCtrl, 1);
+    } else {
+        _ = posix.signal(posix.SIGINT, @intFromPtr(&handleStopSignal));
+        _ = posix.signal(posix.SIGTERM, @intFromPtr(&handleStopSignal));
+        _ = posix.signal(posix.SIGPIPE, posix.SIG_IGN);
     }
 
     var state = eu4.game_state.GameState{};
@@ -352,12 +433,15 @@ pub fn main(init: std.process.Init) !void {
 
     const session_start: i64 = time(null);
     var game_was_running = false;
+    var last_discord_attempt: i64 = 0;
+    var has_pushed = false;
     var last_details_buf: [256]u8 = undefined;
     var last_details_len: usize = 0;
     var last_state_buf: [256]u8 = undefined;
     var last_state_len: usize = 0;
 
     while (!g_stop.load(.acquire)) {
+        const now = time(null);
         const running = eu4.process.eu4Running();
         if (running) {
             if (!game_was_running) {
@@ -389,22 +473,29 @@ pub fn main(init: std.process.Init) !void {
             steam_rp.disconnect();
             state.reset();
             discord.clearActivity();
+            has_pushed = false;
+            last_details_len = 0;
+            last_state_len = 0;
             if (!keep_open) return;
             game_was_running = false;
         }
 
-        if (!discord.connected) {
-            _ = discord.connect(eu4.DISCORD_APP_ID);
+        if (!discord.connected and (last_discord_attempt == 0 or now - last_discord_attempt >= 10)) {
+            last_discord_attempt = now;
+            if (discord.connect(eu4.DISCORD_APP_ID)) {
+                has_pushed = false;
+            }
         }
 
-        if (discord.connected) {
+        if (discord.connected and running) {
             var d_buf: [256]u8 = undefined;
             var s_buf: [256]u8 = undefined;
             const d = state.formatDetails(&d_buf);
             const s_opt = state.formatState(&s_buf);
             const s_slice = s_opt orelse "";
 
-            const changed = !std.mem.eql(u8, d, last_details_buf[0..last_details_len]) or
+            const changed = !has_pushed or
+                !std.mem.eql(u8, d, last_details_buf[0..last_details_len]) or
                 !std.mem.eql(u8, s_slice, last_state_buf[0..last_state_len]);
 
             if (changed) {
@@ -419,6 +510,7 @@ pub fn main(init: std.process.Init) !void {
                     last_details_len = d.len;
                     @memcpy(last_state_buf[0..s_slice.len], s_slice);
                     last_state_len = s_slice.len;
+                    has_pushed = true;
                 }
             }
         }
