@@ -135,14 +135,23 @@ const bufPrintZ = @import("root.zig").bufPrintZ;
 
 pub fn utf8ToUtf16Z(src: []const u8, out: []u16) ?[:0]u16 {
     if (out.len == 0) return null;
+    const needed = std.unicode.calcUtf16LeLen(src) catch return null;
+    if (needed >= out.len) return null;
     const n = std.unicode.utf8ToUtf16Le(out[0 .. out.len - 1], src) catch return null;
     out[n] = 0;
     return out[0..n :0];
 }
 
 pub fn utf16ToUtf8(src: []const u16, out: []u8) ?[]const u8 {
-    const n = std.unicode.utf16LeToUtf8(out, src) catch return null;
-    return out[0..n];
+    var it = std.unicode.Utf16LeIterator.init(src);
+    var pos: usize = 0;
+    while (it.nextCodepoint() catch return null) |cp| {
+        const cp_len = std.unicode.utf8CodepointSequenceLength(cp) catch return null;
+        if (pos + cp_len > out.len) return null;
+        _ = std.unicode.utf8Encode(cp, out[pos..][0..cp_len]) catch return null;
+        pos += cp_len;
+    }
+    return out[0..pos];
 }
 
 pub fn utf16Len(ptr: [*:0]const u16) usize {
@@ -661,4 +670,28 @@ test "fileExists rejects directories on Linux" {
     if (builtin.os.tag == .windows) return;
     try std.testing.expect(dirExists("/tmp"));
     try std.testing.expect(!fileExists("/tmp"));
+}
+
+test "utf8ToUtf16Z and utf16ToUtf8 return null instead of panicking on overflow" {
+    var small_w: [4]u16 = undefined;
+    try std.testing.expectEqual(@as(?[:0]u16, null), utf8ToUtf16Z("abcd", &small_w));
+    const exact_w = utf8ToUtf16Z("abc", &small_w).?;
+    try std.testing.expectEqual(@as(usize, 3), exact_w.len);
+
+    // Multi-byte UTF-8 (3-byte CJK + 4-byte emoji)
+    const unicode_src = "日本🎮";
+    var wide_buf: [16]u16 = undefined;
+    const wide = utf8ToUtf16Z(unicode_src, &wide_buf).?;
+    try std.testing.expectEqual(@as(usize, 4), wide.len);
+
+    var tiny_u8: [5]u8 = undefined;
+    try std.testing.expectEqual(@as(?[]const u8, null), utf16ToUtf8(wide, &tiny_u8));
+
+    var exact_u8: [10]u8 = undefined;
+    const roundtrip = utf16ToUtf8(wide, &exact_u8).?;
+    try std.testing.expectEqualStrings(unicode_src, roundtrip);
+
+    // Invalid UTF-8 and unpaired UTF-16 surrogate
+    try std.testing.expectEqual(@as(?[:0]u16, null), utf8ToUtf16Z(&[_]u8{ 0xFF, 0xFE }, &wide_buf));
+    try std.testing.expectEqual(@as(?[]const u8, null), utf16ToUtf8(&[_]u16{0xD800}, &exact_u8));
 }
