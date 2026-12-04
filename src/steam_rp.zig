@@ -357,43 +357,56 @@ pub const SteamRichPresence = struct {
         const count = cnt_fn(sf, self.steam_id);
         if (count <= 0 or count > 64) return null;
 
-        var status_val: ?[]const u8 = null;
-        var display_val: ?[]const u8 = null;
-        var country_val: ?[]const u8 = null;
-        var year_val: ?[]const u8 = null;
+        var status_buf: [256]u8 = undefined;
+        var status_len: usize = 0;
+        var display_buf: [256]u8 = undefined;
+        var display_len: usize = 0;
+        var country_buf: [128]u8 = undefined;
+        var country_len: usize = 0;
+        var year_buf: [32]u8 = undefined;
+        var year_len: usize = 0;
         var fallback_parsed: ?gs.RichPresenceUpdate = null;
 
         var i: c_int = 0;
         while (i < count) : (i += 1) {
             const kp = key_fn(sf, self.steam_id, i) orelse continue;
             const k = std.mem.span(kp);
+            if (k.len == 0) continue;
             const vp = val_fn(sf, self.steam_id, kp) orelse continue;
             const v = std.mem.span(vp);
             if (v.len == 0) continue;
 
             if (std.ascii.eqlIgnoreCase(k, "status")) {
-                status_val = v;
+                const n = @min(v.len, status_buf.len);
+                @memcpy(status_buf[0..n], v[0..n]);
+                status_len = n;
             } else if (std.ascii.eqlIgnoreCase(k, "steam_display")) {
-                display_val = v;
+                const n = @min(v.len, display_buf.len);
+                @memcpy(display_buf[0..n], v[0..n]);
+                display_len = n;
             } else if (std.ascii.eqlIgnoreCase(k, "country")) {
-                country_val = v;
+                const n = @min(v.len, country_buf.len);
+                @memcpy(country_buf[0..n], v[0..n]);
+                country_len = n;
             } else if (std.ascii.eqlIgnoreCase(k, "year")) {
-                year_val = v;
+                const n = @min(v.len, year_buf.len);
+                @memcpy(year_buf[0..n], v[0..n]);
+                year_len = n;
             } else if (fallback_parsed == null) {
                 fallback_parsed = parseRichPresenceText(v);
             }
         }
 
-        if (status_val) |sv| {
-            if (parseRichPresenceText(sv)) |parsed| return parsed;
+        if (status_len > 0) {
+            if (parseRichPresenceText(status_buf[0..status_len])) |parsed| return parsed;
         }
-        if (display_val) |dv| {
-            if (parseRichPresenceText(dv)) |parsed| return parsed;
+        if (display_len > 0) {
+            if (parseRichPresenceText(display_buf[0..display_len])) |parsed| return parsed;
         }
-        if (country_val) |cv| {
+        if (country_len > 0) {
             var upd = gs.RichPresenceUpdate{ .phase = .in_game };
-            upd.setCountry(cv);
-            if (year_val) |yv| upd.year = parseYearDigits(yv);
+            upd.setCountry(country_buf[0..country_len]);
+            if (year_len > 0) upd.year = parseYearDigits(year_buf[0..year_len]);
             return upd;
         }
         if (fallback_parsed) |fp| return fp;

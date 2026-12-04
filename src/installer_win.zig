@@ -202,7 +202,7 @@ extern "advapi32" fn RegCloseKey(hKey: HKEY) callconv(.winapi) i32;
 extern "advapi32" fn RegDeleteTreeW(hKey: HKEY, lpSubKey: ?[*:0]const u16) callconv(.winapi) i32;
 
 const APP_DISPLAY_NAME = std.unicode.utf8ToUtf16LeStringLiteral("EU4 RPC (Europa Universalis IV)");
-const APP_VERSION = std.unicode.utf8ToUtf16LeStringLiteral("0.1.3-unstable");
+const APP_VERSION = std.unicode.utf8ToUtf16LeStringLiteral("0.1.3RC");
 const APP_PUBLISHER = std.unicode.utf8ToUtf16LeStringLiteral("Buntato");
 const UNINSTALL_REG_KEY = std.unicode.utf8ToUtf16LeStringLiteral("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Eu4RpcZig");
 
@@ -477,7 +477,7 @@ fn doInstall(silent: bool) bool {
     if (!silent) {
         var prompt_buf: [1024]u16 = undefined;
         const prompt = concatW(&prompt_buf, &.{
-            std.unicode.utf8ToUtf16LeStringLiteral("Install EU4 RPC (Europa Universalis IV Discord Rich Presence) v0.1.3-unstable?\n\nInstall folder:\n"),
+            std.unicode.utf8ToUtf16LeStringLiteral("Install EU4 RPC (Europa Universalis IV Discord Rich Presence) v0.1.3RC?\n\nInstall folder:\n"),
             install_dir,
             std.unicode.utf8ToUtf16LeStringLiteral("\n\nThis will also create an \"EU4 RPC\" shortcut on your Desktop to launch Europa Universalis IV with Discord Rich Presence."),
         });
