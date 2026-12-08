@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: ZPL-2.1
 // 100% Pure Zig Windows GUI Installer & Uninstaller for EU4 RPC (v0.1).
 // - Extracts embedded native eu4-rpc.exe, icons, LICENSE, and README.md to %LOCALAPPDATA%\EU4-RPC
 // - Creates Desktop ("EU4 RPC.lnk") and Start Menu shortcuts using Win32 COM IShellLinkW

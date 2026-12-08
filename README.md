@@ -3,14 +3,14 @@
 
   # EU4 Rich Presence for Discord
 
-  Show your **Europa Universalis IV** country, ruler title, current year, historical Age, live wars, and game version on your Discord profile automatically — including live mid-game nation switches, formable tags, and custom nations. Free, open-source, **100% pure Zig** native tool for **Windows (`.exe` installer)** and **Linux**, licensed under **GPL-3.0**.
+  Show your **Europa Universalis IV** country, ruler title, current year, historical Age, live wars, and game version on your Discord profile automatically — including live mid-game nation switches, formable tags, and custom nations. Free, open-source, **100% pure Zig** native tool for **Windows (`.exe` installer)** and **Linux**, licensed under **ZPL-2.1**.
 
   <p>
     <a href="https://github.com/buntatoes/eu4-rpc/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.2-blue" alt="Latest Release" /></a>
     <a href="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml"><img src="https://github.com/buntatoes/eu4-rpc/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="#building--packaging-from-source"><img src="assets/badge-zig.svg" alt="Language: Zig 0.17" /></a>
     <a href="#installation--setup"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue" alt="Platform: Windows | Linux" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-ZPL--2.1-blue" alt="License: ZPL-2.1" /></a>
   </p>
 
 </div>
@@ -94,7 +94,7 @@ zig build package
 
 ## License & Disclaimer
 
-Source code is licensed under the **GNU General Public License v3.0 ([GPL-3.0](LICENSE))** by **buntatoes / Buntato**.
+Source code is licensed under the **Zope Public License v2.1 ([ZPL-2.1](LICENSE))** by **buntatoes / Buntato**.
 
 **Name & Logo:** The **EU4 RPC** project name and custom application logo/icon artwork (`assets/icon.png`) are **Copyright (c) 2026 buntatoes. All rights reserved.**
 
